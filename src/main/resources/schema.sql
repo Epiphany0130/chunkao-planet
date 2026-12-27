@@ -55,6 +55,7 @@ create table if not exists paper_questions (
  updated_at timestamp default current_timestamp not null,
  unique(paper_id, sort_order)
 );
+alter table paper_questions add column if not exists answer_source varchar(20) default '' not null;
 create index if not exists idx_paper_questions_paper on paper_questions(paper_id, sort_order);
 
 create table if not exists paper_ocr_jobs (

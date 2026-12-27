@@ -266,10 +266,16 @@ public class PaperOcrService {
     public int[] saveParsedQuestions(long paperId, JsonNode questionsNode) throws Exception {
         if (questionsNode == null || !questionsNode.isArray()) return new int[]{0, 0};
 
-        // 读取已存在的题目状态，保护 REVIEWED 题目
-        Map<Integer, String> existingStatus = new HashMap<>();
-        db.query("select sort_order, review_status from paper_questions where paper_id=?", rs -> {
-            existingStatus.put(rs.getInt("sort_order"), rs.getString("review_status"));
+        // 读取已存在的题目状态与已有答案/解析，保护 REVIEWED 题目且避免重识别清空已有答案解析
+        record ExistingQ(String status, String answer, String analysis, String answerSource) {}
+        Map<Integer, ExistingQ> existingMap = new HashMap<>();
+        db.query("select sort_order, review_status, answer, analysis, answer_source from paper_questions where paper_id=?", rs -> {
+            existingMap.put(rs.getInt("sort_order"), new ExistingQ(
+                rs.getString("review_status"),
+                rs.getString("answer"),
+                rs.getString("analysis"),
+                rs.getString("answer_source")
+            ));
         }, paperId);
 
         int parsed = 0;
@@ -285,6 +291,10 @@ public class PaperOcrService {
             String optionsJson = json.writeValueAsString(q.path("options"));
             String answer = q.path("answer").asText("");
             String analysis = q.path("analysis").asText("");
+            String answerSource = q.path("answerSource").asText("");
+            if (answerSource.isBlank() && !answer.isBlank()) {
+                answerSource = "STANDARD";
+            }
             int points = q.path("points").asInt(2);
             int sourcePage = q.path("sourcePage").asInt(1);
             String sourceRegionsJson = json.writeValueAsString(q.path("sourceRegions"));
@@ -294,8 +304,8 @@ public class PaperOcrService {
             String reviewStatus = q.path("reviewStatus").asText("NEEDS_REVIEW");
             String rawOcrJson = json.writeValueAsString(q);
 
-            String prev = existingStatus.get(sortOrder);
-            if ("REVIEWED".equals(prev)) {
+            ExistingQ prev = existingMap.get(sortOrder);
+            if (prev != null && "REVIEWED".equals(prev.status())) {
                 // 仅更新原始识别快照，绝不覆盖老师已人工校对的题干、选项、答案与解析
                 db.update("""
                     update paper_questions set raw_ocr_json=?, source_page=?, source_regions_json=?
@@ -305,6 +315,16 @@ public class PaperOcrService {
                 continue;
             }
 
+            if (prev != null) {
+                if (answer.isBlank() && prev.answer() != null && !prev.answer().isBlank()) {
+                    answer = prev.answer();
+                    answerSource = prev.answerSource() == null ? "" : prev.answerSource();
+                }
+                if (analysis.isBlank() && prev.analysis() != null && !prev.analysis().isBlank()) {
+                    analysis = prev.analysis();
+                }
+            }
+
             if (!"MISSING".equals(reviewStatus)) parsed++;
             if ("NEEDS_REVIEW".equals(reviewStatus) || "MISSING".equals(reviewStatus)) needsReview++;
 
@@ -312,24 +332,24 @@ public class PaperOcrService {
                 db.update("""
                     update paper_questions
                     set section_name=?, section_index=?, original_number=?, question_type=?,
-                        stem=?, options_json=?, answer=?, analysis=?, points=?,
+                        stem=?, options_json=?, answer=?, analysis=?, answer_source=?, points=?,
                         source_page=?, source_regions_json=?, has_image=?, has_code=?,
                         ocr_confidence=?, review_status=?, raw_ocr_json=?, updated_at=current_timestamp
                     where paper_id=? and sort_order=?
                     """, sectionName, sectionIndex, originalNumber, questionType,
-                    stem, optionsJson, answer, analysis, points,
+                    stem, optionsJson, answer, analysis, answerSource, points,
                     sourcePage, sourceRegionsJson, hasImage, hasCode,
                     conf, reviewStatus, rawOcrJson, paperId, sortOrder);
             } else {
                 db.update("""
                     insert into paper_questions(
                         paper_id, section_name, section_index, original_number, sort_order, question_type,
-                        stem, options_json, answer, analysis, points,
+                        stem, options_json, answer, analysis, answer_source, points,
                         source_page, source_regions_json, has_image, has_code,
                         ocr_confidence, review_status, raw_ocr_json
-                    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """, paperId, sectionName, sectionIndex, originalNumber, sortOrder, questionType,
-                    stem, optionsJson, answer, analysis, points,
+                    stem, optionsJson, answer, analysis, answerSource, points,
                     sourcePage, sourceRegionsJson, hasImage, hasCode,
                     conf, reviewStatus, rawOcrJson);
             }

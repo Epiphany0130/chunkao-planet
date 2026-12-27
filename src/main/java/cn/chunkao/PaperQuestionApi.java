@@ -37,16 +37,16 @@ public class PaperQuestionApi {
     public record QuestionView(
         long id, long paperId, String sectionName, int sectionIndex, String originalNumber,
         int sortOrder, String questionType, String stem, List<String> options,
-        String answer, String analysis, int points, int sourcePage,
+        String answer, String analysis, String answerSource, int points, int sourcePage,
         List<Map<String, Object>> sourceRegions, boolean hasImage, boolean hasCode,
         double ocrConfidence, String reviewStatus
     ) {}
 
-    public record SolutionItem(int sortOrder, String answer, String analysis) {}
+    public record SolutionItem(int sortOrder, String answer, String analysis, String answerSource) {}
 
     public record EditQuestionReq(
         String sectionName, String originalNumber, String questionType, String stem,
-        List<String> options, String answer, String analysis, int points, String reviewStatus
+        List<String> options, String answer, String analysis, String answerSource, int points, String reviewStatus
     ) {}
 
     public record StartOcrReq(boolean force) {}
@@ -82,6 +82,7 @@ public class PaperQuestionApi {
             ocr.parseStringList(rs.getString("options_json")),
             includeSecrets ? rs.getString("answer") : null,
             includeSecrets ? rs.getString("analysis") : null,
+            includeSecrets ? rs.getString("answer_source") : null,
             rs.getInt("points"),
             rs.getInt("source_page"),
             ocr.parseRegions(rs.getString("source_regions_json")),
@@ -118,8 +119,13 @@ public class PaperQuestionApi {
             }
         }
         return db.query(
-            "select sort_order, answer, analysis from paper_questions where paper_id=? order by sort_order",
-            (rs, i) -> new SolutionItem(rs.getInt("sort_order"), rs.getString("answer"), rs.getString("analysis")),
+            "select sort_order, answer, analysis, answer_source from paper_questions where paper_id=? order by sort_order",
+            (rs, i) -> new SolutionItem(
+                rs.getInt("sort_order"),
+                rs.getString("answer"),
+                rs.getString("analysis"),
+                rs.getString("answer_source")
+            ),
             id
         );
     }
@@ -216,23 +222,49 @@ public class PaperQuestionApi {
             status = "REVIEWED";
         }
         String optionsJson = json.writeValueAsString(body.options() == null ? List.of() : body.options());
-        int updated = db.update("""
-            update paper_questions
-            set section_name=?, original_number=?, question_type=?, stem=?, options_json=?,
-                answer=?, analysis=?, points=?, review_status=?, updated_at=current_timestamp
-            where id=? and paper_id=?
-            """,
-            body.sectionName() == null ? "" : body.sectionName().strip(),
-            body.originalNumber() == null ? "" : body.originalNumber().strip(),
-            body.questionType() == null ? "SINGLE_CHOICE" : body.questionType(),
-            body.stem(),
-            optionsJson,
-            body.answer() == null ? "" : body.answer().strip(),
-            body.analysis() == null ? "" : body.analysis(),
-            body.points(),
-            status,
-            qid, id
-        );
+        String answerSource = body.answerSource();
+        if (answerSource != null && !List.of("STANDARD", "KB", "AI", "").contains(answerSource)) {
+            answerSource = "";
+        }
+        int updated;
+        if (answerSource != null) {
+            updated = db.update("""
+                update paper_questions
+                set section_name=?, original_number=?, question_type=?, stem=?, options_json=?,
+                    answer=?, analysis=?, answer_source=?, points=?, review_status=?, updated_at=current_timestamp
+                where id=? and paper_id=?
+                """,
+                body.sectionName() == null ? "" : body.sectionName().strip(),
+                body.originalNumber() == null ? "" : body.originalNumber().strip(),
+                body.questionType() == null ? "SINGLE_CHOICE" : body.questionType(),
+                body.stem(),
+                optionsJson,
+                body.answer() == null ? "" : body.answer().strip(),
+                body.analysis() == null ? "" : body.analysis(),
+                answerSource,
+                body.points(),
+                status,
+                qid, id
+            );
+        } else {
+            updated = db.update("""
+                update paper_questions
+                set section_name=?, original_number=?, question_type=?, stem=?, options_json=?,
+                    answer=?, analysis=?, points=?, review_status=?, updated_at=current_timestamp
+                where id=? and paper_id=?
+                """,
+                body.sectionName() == null ? "" : body.sectionName().strip(),
+                body.originalNumber() == null ? "" : body.originalNumber().strip(),
+                body.questionType() == null ? "SINGLE_CHOICE" : body.questionType(),
+                body.stem(),
+                optionsJson,
+                body.answer() == null ? "" : body.answer().strip(),
+                body.analysis() == null ? "" : body.analysis(),
+                body.points(),
+                status,
+                qid, id
+            );
+        }
         if (updated == 0) throw new ResponseStatusException(NOT_FOUND);
         return db.queryForObject("select * from paper_questions where id=?", rowMapper(true), qid);
     }

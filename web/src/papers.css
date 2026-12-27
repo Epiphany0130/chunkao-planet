@@ -255,6 +255,11 @@ textarea{display:block;width:100%;font-family:inherit;resize:vertical;margin:8px
 .ans-picker{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;font-weight:600}
 .ans-btn{width:38px;height:34px;border-radius:8px;border:1px solid #e6e0d7;font-weight:700}
 .review-actions{margin-top:18px;padding-top:14px;border-top:1px solid #f2eee8;flex-wrap:wrap;gap:10px}
+.sol-head-inline{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ans-src-badge{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.4}
+.ans-src-badge.src-kb{background:#e8f6ee;color:#1d7a46;border:1px solid #bfe6ce}
+.ans-src-badge.src-std{background:#fff1e4;color:#c95810;border:1px solid #ffd5b0}
+.ans-src-badge.src-ai{background:#f3f4f6;color:#525866;border:1px solid #d9dde5}
 
 @media(max-width:1020px){
   .paper-row{gap:12px}.paper-row .actions{flex-wrap:wrap}

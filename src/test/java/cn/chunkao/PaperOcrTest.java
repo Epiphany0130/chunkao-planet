@@ -116,11 +116,12 @@ class PaperOcrTest {
         String editBody = """
             {"sectionName":"单项选择题","originalNumber":"2","questionType":"SINGLE_CHOICE",
              "stem":"printf() 函数声明在哪个头文件中？","options":["math.h","stdio.h","string.h","stdlib.h"],
-             "answer":"B","analysis":"人工校对后的精确解析","points":3,"reviewStatus":"REVIEWED"}
+             "answer":"B","analysis":"人工校对后的精确解析","answerSource":"KB","points":3,"reviewStatus":"REVIEWED"}
             """;
         http.perform(post("/api/admin/papers/1/questions/" + q2Id).session(admin).contentType("application/json").content(editBody))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.reviewStatus").value("REVIEWED"))
+            .andExpect(jsonPath("$.answerSource").value("KB"))
             .andExpect(jsonPath("$.stem").value("printf() 函数声明在哪个头文件中？"));
 
         // 7. 模拟再次自动识别：已人工校对的 q2 绝不能被覆盖！

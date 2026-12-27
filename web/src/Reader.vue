@@ -263,6 +263,18 @@ function correctLetter(i) {
   return solutions.value[i]?.answer || ''
 }
 
+function answerSourceInfo(i) {
+  const src = solutions.value[i]?.answerSource || ''
+  if (src === 'KB') return { title: '标准答案', tag: '知识库标准答案', cls: 'src-kb' }
+  if (src === 'STANDARD') return { title: '标准答案', tag: '原卷标准答案', cls: 'src-std' }
+  if (src === 'AI') return { title: 'AI 参考答案', tag: 'AI 分析 · 仅供参考', cls: 'src-ai' }
+  // 兜底：若原卷自带了客观题标准答案表
+  if (i < p.choices && p.answerKey && i < p.answerKey.length) {
+    return { title: '标准答案', tag: '原卷标准答案', cls: 'src-std' }
+  }
+  return { title: '参考答案', tag: '', cls: '' }
+}
+
 function mark(i) {
   if ((result.value || props.review) && i < p.choices) {
     const ans = correctLetter(i)
@@ -411,7 +423,12 @@ function optionCardClass(letter) {
           <div v-if="current < p.choices && (correctLetter(current) || currentSolution?.analysis)" class="solution-stack">
             <div class="sol-card sol-answer">
               <div class="row">
-                <strong>参考答案：{{ correctLetter(current) || '待补充' }}</strong>
+                <div class="sol-head-inline">
+                  <strong>{{ answerSourceInfo(current).title }}：{{ correctLetter(current) || '待补充' }}</strong>
+                  <span v-if="answerSourceInfo(current).tag" :class="['ans-src-badge', answerSourceInfo(current).cls]">
+                    {{ answerSourceInfo(current).tag }}
+                  </span>
+                </div>
                 <span v-if="(result || review) && correctLetter(current)" :class="answers[current] === correctLetter(current) ? 'green' : 'pink'">
                   {{ answers[current] === correctLetter(current) ? `回答正确（+${currentSlot.points} 分）` : answers[current] ? `你的选择：${answers[current]}（0 分）` : '未作答（0 分）' }}
                 </span>
@@ -426,7 +443,12 @@ function optionCardClass(letter) {
           <!-- 主观题：参考答案卡片 + 解析卡片 + 自评栏（对 / 半对 / 错） -->
           <div v-else-if="current >= p.choices" class="solution-stack">
             <div class="sol-card sol-answer">
-              <div class="sol-title">参考答案</div>
+              <div class="sol-title sol-head-inline">
+                <span>{{ answerSourceInfo(current).title }}</span>
+                <span v-if="answerSourceInfo(current).tag" :class="['ans-src-badge', answerSourceInfo(current).cls]">
+                  {{ answerSourceInfo(current).tag }}
+                </span>
+              </div>
               <div v-if="currentSolution?.answer" class="sol-text md-body" v-html="renderMarkdown(currentSolution.answer)"></div>
               <p v-else class="hint">参考答案正在整理补充中，可查看底部整卷评分说明。</p>
             </div>
