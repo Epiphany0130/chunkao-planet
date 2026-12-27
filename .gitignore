@@ -3,6 +3,7 @@ node_modules/
 target/
 dist/
 data/
+题库/
 .idea/
 *.iml
 *.mv.db
