@@ -26,9 +26,19 @@ const filtered = computed(() => papers.value.filter(p =>
   (!state.value || (state.value === '已发布') === p.published) &&
   (p.subject + p.title).toLowerCase().includes(search.value.trim().toLowerCase())
 ))
+const CN_NUM = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
 function parseSeries(title) {
-  const m = (title || '').match(/^(.+?)\s*·\s*第\s*(\d+)\s*套$/)
-  return m ? { series: m[1].trim(), index: Number(m[2]), shortTitle: `第 ${Number(m[2])} 套` } : null
+  const t = (title || '').trim()
+  let m = t.match(/^(.+?)\s*·\s*第\s*(\d+)\s*套$/)
+  if (m) return { series: m[1].trim(), index: Number(m[2]), shortTitle: `第 ${Number(m[2])} 套`, numbered: true }
+  m = t.match(/^(.+?)[（(]([一二三四五六七八九十]|\d+)[）)]$/)
+  if (m) {
+    const idx = CN_NUM[m[2]] || Number(m[2])
+    return { series: m[1].trim(), index: idx, shortTitle: `第 ${idx} 套`, numbered: true }
+  }
+  m = t.match(/^(.+?)\s*·\s*(.+)$/)
+  if (m) return { series: m[1].trim(), index: 0, shortTitle: m[2].trim(), numbered: false }
+  return null
 }
 
 const buckets = computed(() => years.value.map(y => {
@@ -318,10 +328,12 @@ function ocrBadge(p) {
             <i class="orange"><FolderOpen /></i>
             <div class="paper-name">
               <strong>{{ item.name }}</strong>
-              <small>{{ item.subject }}　·　共 {{ item.papers.length }} 套（第 1–{{ item.papers.length }} 套）　·　{{ item.papers[0].total }} 分　·　{{ item.papers[0].minutes }} 分钟</small>
+              <small>
+                {{ item.subject }}　·　共 {{ item.papers.length }} {{ item.papers.every(x => x._shortTitle.startsWith('第 ')) ? `套（第 1–${item.papers.length} 套）` : '份' }}　·　{{ item.papers[0].total }} 分　·　{{ item.papers[0].minutes }} 分钟
+              </small>
             </div>
             <div class="pills">
-              <span class="orange">套卷合集 · {{ item.papers.length }} 套</span>
+              <span class="orange">合集 · {{ item.papers.length }} 份</span>
               <span v-if="admin" class="green">已发布 {{ item.papers.filter(x => x.published).length }}/{{ item.papers.length }}</span>
             </div>
             <div class="actions">
