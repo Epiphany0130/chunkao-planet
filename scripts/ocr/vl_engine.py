@@ -72,11 +72,18 @@ def get_pipeline():
     global _pipeline
     if _pipeline is None:
         from paddleocr import PaddleOCRVL
-        _pipeline = PaddleOCRVL()
+        # 关闭无需的矫正/印章/图表子模型，大幅释放 8GB 显存并提升 RTX 4070 推理速度
+        _pipeline = PaddleOCRVL(
+            use_doc_orientation_classify=False,
+            use_doc_unwarping=False,
+            use_chart_recognition=False,
+            use_seal_recognition=False,
+            use_queues=True,
+        )
     return _pipeline
 
 
-def vl_extract_page(pdf_path: str, page_index: int, out_json: Path, dpi: int = 160):
+def vl_extract_page(pdf_path: str, page_index: int, out_json: Path, dpi: int = 135):
     """使用 PaddleOCR-VL 识别单页扫描 PDF，输出与 parse.py 兼容的高精度 JSON 缓存。"""
     import pymupdf as fitz
     import tempfile
