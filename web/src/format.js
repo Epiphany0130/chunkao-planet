@@ -1,48 +1,152 @@
 /**
- * 题干与代码块安全分段及轻量语法高亮工具（纯前端，零 XSS 风险）。
+ * Markdown + KaTeX 数学公式 + C/SQL 代码高亮安全渲染引擎。
  */
+import { Marked } from 'marked'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
+
 const CODE_LINE_RE = /^\s*(#include|#define|int\s+|void\s+|char\s+|float\s+|double\s+|long\s+|short\s+|struct\s+|typedef\s+|for\s*\(|while\s*\(|if\s*\(|else\b|switch\s*\(|case\s+|return\b|printf\s*\(|scanf\s*\(|main\s*[\(O0]|SELECT\b|FROM\b|WHERE\b|UPDATE\b|INSERT\b|DELETE\b|CREATE\b|\{|\}|[a-zA-Z_]\w*\s*[\[\]\*]*\s*=.*;)/i
 
-export function splitStemBlocks(stem) {
-  if (!stem) return []
-  const lines = stem.split('\n')
-  const blocks = []
-  let buf = []
-  let mode = null
-
-  const flush = () => {
-    if (!buf.length) return
-    blocks.push({ type: mode, text: buf.join('\n') })
-    buf = []
-  }
-
-  for (const line of lines) {
-    const isCode = CODE_LINE_RE.test(line) || (mode === 'code' && /^[\s\w{}\(\)\[\];,=+\-*/%<>!&|"'#.:]+$/.test(line.trim()) && line.trim().length > 0 && !/[\u4e00-\u9fa5]{3,}/.test(line))
-    const nextMode = isCode ? 'code' : 'text'
-    if (mode && nextMode !== mode) flush()
-    mode = nextMode
-    buf.push(line)
-  }
-  flush()
-  return blocks
-}
-
 function escapeHtml(s) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
 }
-
-const KW_RE = /\b(include|define|int|void|char|float|double|long|short|unsigned|signed|struct|union|enum|typedef|const|static|extern|return|if|else|for|while|do|switch|case|default|break|continue|sizeof|printf|scanf|main|SELECT|FROM|WHERE|AND|OR|NOT|ORDER|BY|GROUP|HAVING|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|PRIMARY|KEY|AS|JOIN|ON|LIKE|BETWEEN|NULL)\b/g
 
 export function highlightCode(code) {
   let html = escapeHtml(code)
-  // 字符串高亮
-  html = html.replace(/(&quot;[^&]*?&quot;|"[^"\n]*?"|'[^'\n]*?')/g, '<span class="tok-str">$1</span>')
-  // 注释高亮
+  // 字符串
+  html = html.replace(/(&quot;[^&\n]*?&quot;|'[^'\n]*?')/g, '<span class="tok-str">$1</span>')
+  // 单行注释
   html = html.replace(/(\/\/[^\n]*)/g, '<span class="tok-com">$1</span>')
-  // 关键字高亮（避开已插入的 span 标签）
-  html = html.replace(/(<[^>]+>)|(\b(?:include|define|int|void|char|float|double|long|short|unsigned|signed|struct|union|enum|typedef|const|static|extern|return|if|else|for|while|do|switch|case|default|break|continue|sizeof|printf|scanf|main|SELECT|FROM|WHERE|AND|OR|NOT|ORDER|BY|GROUP|HAVING|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|PRIMARY|KEY|AS|JOIN|ON|LIKE|BETWEEN|NULL)\b)/g,
-    (m, tag, kw) => tag ? tag : `<span class="tok-kw">${kw}</span>`)
+  // 数字字面量
+  html = html.replace(/(<[^>]+>)|(\b\d+(?:\.\d+)?\b)/g, (m, tag, num) => tag ? tag : `<span class="tok-num">${num}</span>`)
+  // 关键字
+  html = html.replace(
+    /(<[^>]+>)|(\b(?:include|define|int|void|char|float|double|long|short|unsigned|signed|struct|union|enum|typedef|const|static|extern|return|if|else|for|while|do|switch|case|default|break|continue|sizeof|printf|scanf|main|SELECT|FROM|WHERE|AND|OR|NOT|ORDER|BY|GROUP|HAVING|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|PRIMARY|KEY|AS|JOIN|ON|LIKE|BETWEEN|NULL)\b)/g,
+    (m, tag, kw) => tag ? tag : `<span class="tok-kw">${kw}</span>`
+  )
   return html
+}
+
+/**
+ * 若文本中不含显式 Markdown 代码围栏，自动把连续的 C/SQL 代码行包成围栏代码块，保持兼容美观。
+ */
+function autoFenceCode(src) {
+  if (!src || src.includes('```')) return src
+  const lines = src.split('\n')
+  const out = []
+  let buf = []
+  const flush = () => {
+    if (!buf.length) return
+    if (buf.length >= 2) {
+      const joined = buf.join('\n')
+      const lang = /\b(SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE\s+TABLE)\b/i.test(joined) ? 'sql' : 'c'
+      out.push('```' + lang, joined, '```')
+    } else {
+      out.push(...buf)
+    }
+    buf = []
+  }
+  for (const line of lines) {
+    const trimmed = line.trim()
+    const isCode = CODE_LINE_RE.test(line) ||
+      (buf.length > 0 && trimmed.length > 0 && /^[\s\w{}\(\)\[\];,=+\-*/%<>!&|"'#.:]+$/.test(trimmed) && !/[\u4e00-\u9fa5]{3,}/.test(trimmed))
+    if (isCode) {
+      buf.push(line)
+    } else {
+      flush()
+      out.push(line)
+    }
+  }
+  flush()
+  return out.join('\n')
+}
+
+function createMarked() {
+  const m = new Marked({ gfm: true, breaks: true })
+  const renderer = {
+    html(token) {
+      // 禁止原始 HTML 注入，直接安全转义
+      return escapeHtml(token.text || token.raw || '')
+    },
+    code(token) {
+      const lang = (token.lang || '').trim().toUpperCase() || 'CODE'
+      const body = highlightCode(token.text || '')
+      return `<div class="md-code"><div class="md-code-head"><span>${escapeHtml(lang)}</span></div><pre><code>${body}</code></pre></div>`
+    },
+    table(token) {
+      let header = ''
+      for (const cell of token.header) {
+        header += `<th>${this.parser.parseInline(cell.tokens)}</th>`
+      }
+      let body = ''
+      for (const row of token.rows) {
+        let cells = ''
+        for (const cell of row) {
+          cells += `<td>${this.parser.parseInline(cell.tokens)}</td>`
+        }
+        body += `<tr>${cells}</tr>`
+      }
+      return `<div class="md-table-wrap"><table class="md-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>`
+    },
+    image(token) {
+      const href = escapeHtml(token.href || '')
+      const alt = escapeHtml(token.text || '题目配图')
+      return `<img class="md-img" src="${href}" alt="${alt}" loading="lazy" />`
+    }
+  }
+  m.use({ renderer })
+  return m
+}
+
+const markedInstance = createMarked()
+
+function renderMathAndMarkdown(raw, inline = false) {
+  if (!raw) return ''
+  const mathTokens = []
+  const putMath = (tex, displayMode) => {
+    const idx = mathTokens.length
+    let html = ''
+    try {
+      html = katex.renderToString(tex.trim(), { displayMode, throwOnError: false, strict: false })
+    } catch {
+      html = escapeHtml(tex)
+    }
+    mathTokens.push(html)
+    return `@@MATHTOKEN${idx}@@`
+  }
+
+  // 先提取围栏代码块，避免代码里的 $ 符号（如 C/SQL/金额）被误识别为数学公式
+  const codeTokens = []
+  let text = inline ? String(raw) : autoFenceCode(String(raw))
+  text = text.replace(/```[\s\S]*?```/g, (block) => {
+    const idx = codeTokens.length
+    codeTokens.push(block)
+    return `@@CODETOKEN${idx}@@`
+  })
+
+  // 块级公式 $$...$$
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => putMath(tex, true))
+  // 行内公式 $...$（要求首尾非空白，避免 "$100 和 $200" 误触发）
+  text = text.replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$/g, (_, tex) => putMath(tex, false))
+
+  // 还原代码块占位符
+  text = text.replace(/@@CODETOKEN(\d+)@@/g, (_, i) => codeTokens[Number(i)])
+
+  let html = inline ? markedInstance.parseInline(text) : markedInstance.parse(text)
+  html = html.replace(/@@MATHTOKEN(\d+)@@/g, (_, i) => mathTokens[Number(i)])
+  return html
+}
+
+export function renderMarkdown(text) {
+  return renderMathAndMarkdown(text, false)
+}
+
+export function renderInlineMarkdown(text) {
+  return renderMathAndMarkdown(text, true)
 }
 
 export function cropUrl(paperId, region) {

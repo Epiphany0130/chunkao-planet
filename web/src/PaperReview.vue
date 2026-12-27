@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, CheckCircle2, RotateCcw, RefreshCw, ChevronLeft, ChevronRight, ZoomIn, AlertTriangle, FileImage } from 'lucide-vue-next'
 import { request } from './api'
-import { cropUrl, fullPageUrl } from './format'
+import { cropUrl, fullPageUrl, renderMarkdown, renderInlineMarkdown } from './format'
 
 const props = defineProps({ paper: Object })
 const emit = defineEmits(['close'])
@@ -15,6 +15,7 @@ const tip = ref('')
 const onlyPending = ref(false)
 const currentIdx = ref(0)
 const showFullPage = ref(false)
+const previewMd = ref(false)
 const zoomSrc = ref('')
 
 const form = ref(null)
@@ -238,7 +239,20 @@ function statusClass(st) {
               <span v-if="currentQuestion.hasCode" class="orange">含代码</span>
               <span v-if="currentQuestion.hasImage" class="yellow">含图表</span>
             </div>
-            <button class="text" :disabled="saving" @click="restore"><RotateCcw />恢复原始识别</button>
+            <div class="actions">
+              <button class="text" type="button" @click="previewMd = !previewMd">{{ previewMd ? '返回编辑' : '预览效果' }}</button>
+              <button class="text" :disabled="saving" @click="restore"><RotateCcw />恢复原始识别</button>
+            </div>
+          </div>
+
+          <div v-if="previewMd" class="md-preview-box">
+            <div class="md-body" v-html="renderMarkdown(form.stem)"></div>
+            <div v-if="form.questionType === 'SINGLE_CHOICE'" class="option-cards">
+              <div v-for="(lbl, oi) in ['A', 'B', 'C', 'D']" :key="lbl" class="opt-card">
+                <span class="opt-circle">{{ lbl }}</span>
+                <span class="opt-body md-inline" v-html="renderInlineMarkdown(form.options[oi])"></span>
+              </div>
+            </div>
           </div>
 
           <div v-if="currentQuestion.reviewStatus === 'MISSING'" class="notice warn-box">
@@ -260,8 +274,8 @@ function statusClass(st) {
             <label>分值<input type="number" min="0" max="100" v-model.number="form.points" /></label>
           </div>
 
-          <label>题干内容（代码请保持换行与缩进）
-            <textarea rows="5" v-model="form.stem" placeholder="输入或修正题干内容…" />
+          <label>题干内容（支持 Markdown 表格、代码块与 $LaTeX$ 数学公式）
+            <textarea rows="5" v-model="form.stem" placeholder="输入或修正题干内容，支持 Markdown 表格、```c 代码块与 $公式$…" />
           </label>
 
           <template v-if="form.questionType === 'SINGLE_CHOICE'">

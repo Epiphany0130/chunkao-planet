@@ -237,7 +237,7 @@ def split_options_from_rows(q_rows):
 
 
 def compute_regions(q_rows):
-    """按页聚合题目所占的归一化坐标框，带适当安全边距以便截图清晰。"""
+    """按页聚合题目所占的归一化坐标框，收紧上下边距避免切入相邻题目的残影。"""
     by_page = {}
     for r in q_rows:
         p = r['page']
@@ -252,17 +252,79 @@ def compute_regions(q_rows):
     regions = []
     for p in sorted(by_page):
         x1, y1, x2, y2 = by_page[p]
-        # 扩展适度边距，避免裁切题号或底部字符
         regions.append({
             'page': p,
             'bbox': [
-                round(max(0.0, x1 - 0.025), 4),
-                round(max(0.0, y1 - 0.015), 4),
-                round(min(1.0, x2 + 0.025), 4),
-                round(min(1.0, y2 + 0.018), 4),
+                round(max(0.0, x1 - 0.018), 4),
+                round(max(0.0, y1 - 0.004), 4),
+                round(min(1.0, x2 + 0.018), 4),
+                round(min(1.0, y2 + 0.005), 4),
             ],
         })
     return regions
+
+
+def format_stem_markdown(q_rows, strip_leading_num=True):
+    """将题目的视觉行重构为整洁的 Markdown（自动识别表格与代码块）。"""
+    # 1. 先尝试识别连续的多列对齐表格行（如 Access 字段名 | 数据类型 表）
+    out_lines = []
+    i = 0
+    n = len(q_rows)
+    while i < n:
+        r = q_rows[i]
+        txt = r['text']
+        if i == 0 and strip_leading_num:
+            m = match_question_number(txt)
+            if m:
+                txt = m[1]
+
+        # 检查是否进入两列/多列表格区域（同行有 >=2 个明显分隔的片段，且后续多行也有 >=2 列）
+        items = r.get('items', [])
+        if len(items) >= 2 and not re.match(r'^[ABCD][\.．、]', txt):
+            # 统计从 i 开始连续多少行是表格式多列行
+            j = i
+            table_rows = []
+            while j < n:
+                it_j = q_rows[j].get('items', [])
+                t_j = q_rows[j]['text'].strip()
+                if len(it_j) >= 2 and not re.match(r'^[（\(]\d+[）\)]', t_j) and not re.match(r'^[ABCD][\.．、]', t_j):
+                    # 按明显水平间隔拆分单元格
+                    cells = [it_j[0][4].strip()]
+                    for k in range(1, len(it_j)):
+                        gap = it_j[k][0] - it_j[k - 1][2]
+                        if gap > 0.018:
+                            cells.append(it_j[k][4].strip())
+                        else:
+                            cells[-1] = (cells[-1] + ' ' + it_j[k][4].strip()).strip()
+                    if len(cells) >= 2:
+                        table_rows.append(cells)
+                        j += 1
+                        continue
+                break
+            if len(table_rows) >= 3:
+                col_cnt = max(len(row) for row in table_rows)
+                if 2 <= col_cnt <= 8:
+                    header = table_rows[0] + [''] * (col_cnt - len(table_rows[0]))
+                    out_lines.append('')
+                    out_lines.append('| ' + ' | '.join(c.replace('|', '\\|') for c in header) + ' |')
+                    out_lines.append('| ' + ' | '.join(['---'] * col_cnt) + ' |')
+                    for tr in table_rows[1:]:
+                        padded = tr + [''] * (col_cnt - len(tr))
+                        out_lines.append('| ' + ' | '.join(c.replace('|', '\\|') for c in padded) + ' |')
+                    out_lines.append('')
+                    i = j
+                    continue
+
+        if txt.strip():
+            out_lines.append(txt)
+        i += 1
+
+    # 确定性 OCR 常见代码笔误轻量清洗（仅修复高置信度固定模式，绝不猜测语义）
+    text = '\n'.join(out_lines).strip()
+    text = re.sub(r'\bmain[O0]\b', 'main()', text)
+    text = re.sub(r'\bvoid\s+([A-Za-z_]\w*)[O0]\b', r'void \1()', text)
+    text = re.sub(r'\bextem\b', 'extern', text)
+    return text
 
 
 def has_overlapping_image(regions, page_images):
@@ -434,12 +496,7 @@ def parse_paper(ocr_dir: Path, pages: int, choices: int, points: int, written: s
             if is_choice:
                 stem, options = split_options_from_rows(q_rows)
             else:
-                lines_txt = [r['text'] for r in q_rows]
-                if lines_txt:
-                    m = match_question_number(lines_txt[0])
-                    if m:
-                        lines_txt[0] = m[1]
-                stem = '\n'.join(l for l in lines_txt if l.strip()).strip()
+                stem = format_stem_markdown(q_rows, strip_leading_num=True)
                 options = []
 
             full_txt = stem + '\n' + '\n'.join(options)

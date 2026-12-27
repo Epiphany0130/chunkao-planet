@@ -7,7 +7,7 @@ import {
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { request } from './api'
-import { splitStemBlocks, highlightCode, cropUrl, fullPageUrl } from './format'
+import { renderMarkdown, renderInlineMarkdown, cropUrl, fullPageUrl } from './format'
 
 GlobalWorkerOptions.workerSrc = worker
 
@@ -63,8 +63,14 @@ const sections = computed(() => {
 
 const currentSlot = computed(() => slots[current.value])
 const currentQ = computed(() => structured.value[current.value] || null)
-const stemBlocks = computed(() => splitStemBlocks(currentQ.value?.stem || ''))
+const stemHtml = computed(() => renderMarkdown(currentQ.value?.stem || ''))
 const currentSolution = computed(() => solutions.value[current.value] || null)
+
+function onStemClick(e) {
+  if (e.target && e.target.tagName === 'IMG' && e.target.src) {
+    zoomSrc.value = e.target.src
+  }
+}
 
 const locked = computed(() => props.review || !!result.value || busy.value)
 
@@ -312,40 +318,12 @@ function optionCardClass(letter) {
           </div>
         </div>
 
-        <!-- 题干区（支持代码块高亮） -->
-        <div class="q-stem">
+        <!-- 题干区（支持 Markdown、表格、代码高亮与 KaTeX 数学公式） -->
+        <div class="q-stem" @click="onStemClick">
           <div v-if="currentQ.reviewStatus === 'MISSING' || !currentQ.stem.trim()" class="notice">
-            本题文字待人工校对补充，可点击右上角“查看原题”或切换“原卷 PDF”对照作答。
+            本题暂未提取到完整文字，请点击右上角“查看原题”或切换“原卷 PDF”对照作答。
           </div>
-          <template v-else>
-            <template v-for="(blk, bi) in stemBlocks" :key="bi">
-              <pre v-if="blk.type === 'code'" class="code-block"><code v-html="highlightCode(blk.text)"></code></pre>
-              <p v-else class="stem-text">{{ blk.text }}</p>
-            </template>
-          </template>
-
-          <!-- 含图表、含扫描代码或未识别题目，自动内联展示原题高清截图 -->
-          <div
-            v-if="(currentQ.hasImage || currentQ.reviewStatus === 'MISSING' || (currentQ.hasCode && currentQ.ocrConfidence < 0.99))"
-            class="inline-crop"
-          >
-            <small>原卷参考图（点击放大）：</small>
-            <template v-if="currentQ.sourceRegions?.length">
-              <img
-                v-for="(reg, ri) in currentQ.sourceRegions"
-                :key="ri"
-                :src="cropUrl(p.id, reg)"
-                alt="原题截图"
-                @click="zoomSrc = cropUrl(p.id, reg)"
-              />
-            </template>
-            <img
-              v-else
-              :src="fullPageUrl(p.id, structured[current - 1]?.sourcePage || currentQ.sourcePage || 1)"
-              alt="原卷参考页"
-              @click="zoomSrc = fullPageUrl(p.id, structured[current - 1]?.sourcePage || currentQ.sourcePage || 1)"
-            />
-          </div>
+          <div v-else class="md-body" v-html="stemHtml"></div>
         </div>
 
         <!-- 单选题卡片选项 -->
@@ -358,7 +336,7 @@ function optionCardClass(letter) {
             @click="pickChoice(letter)"
           >
             <span class="opt-circle">{{ letter }}</span>
-            <span class="opt-body">{{ currentQ.options?.[oi] || '（请查看原题截图）' }}</span>
+            <span class="opt-body md-inline" v-html="renderInlineMarkdown(currentQ.options?.[oi] || '（请点击右上角查看原题）')"></span>
             <CheckCircle2 v-if="(result || review) && correctLetter(current) === letter" class="opt-icon ok" />
             <XCircle v-else-if="(result || review) && answers[current] === letter && correctLetter(current) && answers[current] !== correctLetter(current)" class="opt-icon no" />
           </button>
@@ -389,8 +367,8 @@ function optionCardClass(letter) {
               {{ answers[current] === correctLetter(current) ? '回答正确' : answers[current] ? `你的选择：${answers[current]}` : '未作答' }}
             </span>
           </div>
-          <p v-if="current >= p.choices && currentSolution?.answer" class="sol-text">{{ currentSolution.answer }}</p>
-          <p v-if="currentSolution?.analysis" class="sol-text">{{ currentSolution.analysis }}</p>
+          <div v-if="current >= p.choices && currentSolution?.answer" class="sol-text md-body" v-html="renderMarkdown(currentSolution.answer)"></div>
+          <div v-if="currentSolution?.analysis" class="sol-text md-body" v-html="renderMarkdown(currentSolution.analysis)"></div>
         </div>
 
         <!-- 底部切题操作（桌面端） -->
