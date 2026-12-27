@@ -73,6 +73,39 @@ function onStemClick(e) {
 }
 
 const locked = computed(() => props.review || !!result.value || busy.value)
+const grading = ref(false)
+
+const writtenCount = computed(() => Math.max(0, p.count - p.choices))
+const selfGradedCount = computed(() => Object.keys(result.value?.selfGrades || {}).length)
+const totalAwardedScore = computed(() => {
+  if (!result.value) return null
+  const obj = result.value.score ?? 0
+  const wrt = result.value.writtenScore ?? 0
+  return obj + wrt
+})
+
+function fmtScore(n) {
+  if (n == null) return '0'
+  return Number.isInteger(n) ? String(n) : Number(n).toFixed(1)
+}
+
+async function setSelfGrade(grade) {
+  if (!result.value?.runId || grading.value) return
+  const curGrade = result.value.selfGrades?.[String(current.value)]
+  const next = curGrade === grade ? 'CLEAR' : grade
+  grading.value = true
+  error.value = ''
+  try {
+    result.value = await request(`papers/${p.id}/runs/${result.value.runId}/self-grade`, {
+      sortOrder: current.value,
+      grade: next
+    })
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    grading.value = false
+  }
+}
 
 function formatClock(sec) {
   const m = Math.floor(sec / 60)
@@ -231,9 +264,15 @@ function correctLetter(i) {
 }
 
 function mark(i) {
-  const ans = correctLetter(i)
-  if ((result.value || props.review) && i < p.choices && ans) {
-    return answers.value[i] === ans ? 'green' : 'pink'
+  if ((result.value || props.review) && i < p.choices) {
+    const ans = correctLetter(i)
+    if (ans) return answers.value[i] === ans ? 'green' : 'pink'
+  }
+  if ((result.value || props.review) && i >= p.choices) {
+    const g = result.value?.selfGrades?.[String(i)]
+    if (g === 'FULL') return 'green'
+    if (g === 'HALF') return 'yellow'
+    if (g === 'WRONG') return 'pink'
   }
   if (flags.value[i]) return 'yellow'
   return answers.value[i]?.trim() ? 'orange' : ''
@@ -283,12 +322,21 @@ function optionCardClass(letter) {
     <div v-if="result" class="result-banner">
       <div>
         <strong>
-          {{ result.score == null ? '已交卷 · 本卷未配置自动判分' : `客观题得分：${result.score} / ${p.choices * p.points} 分` }}
+          <template v-if="result.score != null">
+            当前总分：{{ fmtScore(totalAwardedScore) }} / {{ p.total }} 分
+            <span class="score-breakdown">（客观题 {{ result.score }} 分<template v-if="writtenCount"> + 主观题自评 {{ fmtScore(result.writtenScore) }} 分</template>）</span>
+          </template>
+          <template v-else>
+            已交卷 · 主观题自评 {{ fmtScore(result.writtenScore) }} 分
+          </template>
         </strong>
-        <small v-if="p.written">主观题作答已完整保存，不计入客观题自动得分，请对照下方参考答案自评。</small>
+        <small v-if="writtenCount">
+          主观题请对照每题下方的参考答案与解析进行自评（对 / 半对 / 错），自评得分自动计入总分。
+        </small>
       </div>
       <div class="actions">
         <span class="pill-stat">已答 {{ filled }} / {{ p.count }}</span>
+        <span v-if="writtenCount" class="pill-stat">主观自评 {{ selfGradedCount }} / {{ writtenCount }}</span>
       </div>
     </div>
 
@@ -357,19 +405,62 @@ function optionCardClass(letter) {
           <small class="char-count">{{ (answers[current] || '').length }} / 5000 字</small>
         </div>
 
-        <!-- 交卷后 / 管理员预览：展示答案与解析 -->
-        <div v-if="(result || review || admin) && (correctLetter(current) || currentSolution?.analysis)" class="solution-box">
-          <div class="row">
-            <strong>
-              {{ current < p.choices ? `参考答案：${correctLetter(current) || '未配置'}` : '参考答案与解析' }}
-            </strong>
-            <span v-if="current < p.choices && (result || review) && correctLetter(current)" :class="answers[current] === correctLetter(current) ? 'green' : 'pink'">
-              {{ answers[current] === correctLetter(current) ? '回答正确' : answers[current] ? `你的选择：${answers[current]}` : '未作答' }}
-            </span>
+        <!-- 交卷后 / 管理员预览：清晰分块展示参考答案、AI 解析与主观题自评 -->
+        <template v-if="result || review || admin">
+          <!-- 单选题答案与解析 -->
+          <div v-if="current < p.choices && (correctLetter(current) || currentSolution?.analysis)" class="solution-stack">
+            <div class="sol-card sol-answer">
+              <div class="row">
+                <strong>参考答案：{{ correctLetter(current) || '待补充' }}</strong>
+                <span v-if="(result || review) && correctLetter(current)" :class="answers[current] === correctLetter(current) ? 'green' : 'pink'">
+                  {{ answers[current] === correctLetter(current) ? `回答正确（+${currentSlot.points} 分）` : answers[current] ? `你的选择：${answers[current]}（0 分）` : '未作答（0 分）' }}
+                </span>
+              </div>
+            </div>
+            <div v-if="currentSolution?.analysis" class="sol-card sol-analysis">
+              <div class="sol-title">题目解析（AI 解析）</div>
+              <div class="sol-text md-body" v-html="renderMarkdown(currentSolution.analysis)"></div>
+            </div>
           </div>
-          <div v-if="current >= p.choices && currentSolution?.answer" class="sol-text md-body" v-html="renderMarkdown(currentSolution.answer)"></div>
-          <div v-if="currentSolution?.analysis" class="sol-text md-body" v-html="renderMarkdown(currentSolution.analysis)"></div>
-        </div>
+
+          <!-- 主观题：参考答案卡片 + 解析卡片 + 自评栏（对 / 半对 / 错） -->
+          <div v-else-if="current >= p.choices" class="solution-stack">
+            <div class="sol-card sol-answer">
+              <div class="sol-title">参考答案</div>
+              <div v-if="currentSolution?.answer" class="sol-text md-body" v-html="renderMarkdown(currentSolution.answer)"></div>
+              <p v-else class="hint">参考答案正在整理补充中，可查看底部整卷评分说明。</p>
+            </div>
+
+            <div v-if="currentSolution?.analysis" class="sol-card sol-analysis">
+              <div class="sol-title">题目解析（AI 解析）</div>
+              <div class="sol-text md-body" v-html="renderMarkdown(currentSolution.analysis)"></div>
+            </div>
+
+            <div v-if="result && !admin" class="self-grade-bar">
+              <span class="sg-label">自评</span>
+              <div class="sg-btns">
+                <button
+                  type="button"
+                  :disabled="grading"
+                  :class="['sg-btn sg-full', { active: result.selfGrades?.[String(current)] === 'FULL' }]"
+                  @click="setSelfGrade('FULL')"
+                >答对了 <b>+{{ currentSlot.points }}分</b></button>
+                <button
+                  type="button"
+                  :disabled="grading"
+                  :class="['sg-btn sg-half', { active: result.selfGrades?.[String(current)] === 'HALF' }]"
+                  @click="setSelfGrade('HALF')"
+                >半对 <b>+{{ fmtScore(currentSlot.points / 2) }}分</b></button>
+                <button
+                  type="button"
+                  :disabled="grading"
+                  :class="['sg-btn sg-wrong', { active: result.selfGrades?.[String(current)] === 'WRONG' }]"
+                  @click="setSelfGrade('WRONG')"
+                >答错了 <b>0分</b></button>
+              </div>
+            </div>
+          </div>
+        </template>
 
         <!-- 底部切题操作（桌面端） -->
         <div class="row q-footer">

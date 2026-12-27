@@ -28,6 +28,8 @@ create table if not exists paper_runs (
  responses clob not null, score int,
  created timestamp default current_timestamp not null
 );
+alter table paper_runs add column if not exists self_grades clob default '{}' not null;
+alter table paper_runs add column if not exists written_score double default 0 not null;
 create index if not exists runs_by_paper on paper_runs(paper,student,id);
 
 create table if not exists paper_questions (

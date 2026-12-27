@@ -136,10 +136,26 @@ class PaperOcrTest {
             .andExpect(jsonPath("$.stem").value("printf属于哪个头文件"))
             .andExpect(jsonPath("$.reviewStatus").value("NEEDS_REVIEW"));
 
-        // 9. 学生交卷后，允许拉取 solutions
-        http.perform(post("/api/papers/1/submit").session(student).contentType("application/json").content("[\"A\",\"B\",\"指针用于间接访问\"]"))
+        // 9. 学生交卷后，允许拉取 solutions 并进行主观题自评（对/半对/错）
+        var submitJson = json.readTree(http.perform(post("/api/papers/1/submit").session(student)
+                .contentType("application/json").content("[\"A\",\"B\",\"指针用于间接访问\"]"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.score").value(6));
+            .andExpect(jsonPath("$.score").value(6))
+            .andReturn().getResponse().getContentAsString());
+        long runId = submitJson.get("runId").asLong();
+
+        // 主观题满分 4 分：半对得 2.0 分，答对得 4.0 分，答错得 0.0 分
+        http.perform(post("/api/papers/1/runs/" + runId + "/self-grade").session(student)
+                .contentType("application/json").content("{\"sortOrder\":2,\"grade\":\"HALF\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.writtenScore").value(2.0))
+            .andExpect(jsonPath("$.selfGrades['2']").value("HALF"));
+
+        // 其他学生无法修改别人的答卷自评
+        var other = session("register", "otherStudent", "password123");
+        http.perform(post("/api/papers/1/runs/" + runId + "/self-grade").session(other)
+                .contentType("application/json").content("{\"sortOrder\":2,\"grade\":\"FULL\"}"))
+            .andExpect(status().isNotFound());
 
         http.perform(get("/api/papers/1/solutions").session(student))
             .andExpect(status().isOk())

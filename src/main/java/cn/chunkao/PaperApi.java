@@ -10,6 +10,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.security.MessageDigest;
+import java.sql.PreparedStatement;
 import java.util.*;
 import static org.springframework.http.HttpStatus.*;
 import static cn.chunkao.StudentApi.user;
@@ -44,7 +46,9 @@ public class PaperApi {
     record Info(long id,String title,int year,String subject,int minutes,int choices,int points,
                 String written,List<Group> groups,int total,int count,int pages,boolean published,
                 boolean graded,String answerKey,String reference,int runs){}
-    record Result(List<String> answers,Integer score,String answerKey,String reference){}
+    record Result(long runId, List<String> answers, Integer score, double writtenScore,
+                  Map<String, String> selfGrades, String answerKey, String reference) {}
+    record SelfGradeReq(int sortOrder, String grade) {}
 
     private long admin(HttpServletRequest req){
         long id=user(req);
@@ -164,6 +168,36 @@ public class PaperApi {
             throw new ResponseStatusException(NOT_FOUND);
         return db.queryForObject(LIST+" where id=?",mapper(true),0,true,id);
     }
+    private String effectiveAnswerKey(Info p) {
+        if (p.answerKey != null && p.answerKey.length() == p.choices && !p.answerKey.isEmpty()) {
+            return p.answerKey;
+        }
+        if (p.choices <= 0) return "";
+        // 若试卷元数据尚未配齐 answer_key，自动从结构化题库 paper_questions 拼出单选答案
+        var rows = db.query(
+            "select sort_order, answer from paper_questions where paper_id=? and sort_order<? order by sort_order",
+            (rs, i) -> new Object[]{rs.getInt(1), rs.getString(2)}, p.id, p.choices
+        );
+        if (rows.size() != p.choices) return p.answerKey == null ? "" : p.answerKey;
+        var sb = new StringBuilder(p.choices);
+        for (int i = 0; i < p.choices; i++) {
+            String ans = String.valueOf(rows.get(i)[1]).trim().toUpperCase(Locale.ROOT);
+            if (!ans.matches("[ABCD]")) return p.answerKey == null ? "" : p.answerKey;
+            sb.append(ans);
+        }
+        return sb.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, String> parseGrades(String raw) {
+        try {
+            if (raw == null || raw.isBlank()) return new LinkedHashMap<>();
+            return json.readValue(raw, LinkedHashMap.class);
+        } catch (Exception e) {
+            return new LinkedHashMap<>();
+        }
+    }
+
     @PostMapping(value="/papers/{id}/submit",consumes="application/json")
     @Transactional
     public Result submit(HttpServletRequest req,@PathVariable long id,@RequestBody List<String> answers)throws Exception{
@@ -172,23 +206,88 @@ public class PaperApi {
         if(!p.published)throw new ResponseStatusException(NOT_FOUND);
         check(answers.size()==p.count && answers.stream().allMatch(a->a!=null && a.length()<=5000)
             && answers.stream().anyMatch(a->!a.isBlank()));
+        String key = effectiveAnswerKey(p);
+        boolean graded = !key.isEmpty() && key.length() == p.choices;
         int score=0;
         for(int i=0;i<p.choices;i++){
             check(answers.get(i).matches("[ABCD]?"));
-            if(p.graded && answers.get(i).equals(p.answerKey.substring(i,i+1))) score+=p.points;
+            if(graded && answers.get(i).equals(key.substring(i,i+1))) score+=p.points;
         }
-        Integer awarded=p.graded?score:null;
-        db.update("insert into paper_runs(student,paper,responses,score) values(?,?,?,?)",student,id,json.writeValueAsString(answers),awarded);
-        return new Result(answers,awarded,p.answerKey,p.reference);
+        Integer awarded=graded?score:null;
+        String respJson = json.writeValueAsString(answers);
+        var kh = new GeneratedKeyHolder();
+        db.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                "insert into paper_runs(student,paper,responses,score,self_grades,written_score) values(?,?,?,?,?,0)",
+                new String[]{"id"}
+            );
+            ps.setLong(1, student);
+            ps.setLong(2, id);
+            ps.setString(3, respJson);
+            if (awarded == null) ps.setNull(4, java.sql.Types.INTEGER);
+            else ps.setInt(4, awarded);
+            ps.setString(5, "{}");
+            return ps;
+        }, kh);
+        long runId = ((Number) Objects.requireNonNull(kh.getKey())).longValue();
+        return new Result(runId, answers, awarded, 0.0, Map.of(), key, p.reference);
     }
+
+    @PostMapping(value="/papers/{id}/runs/{runId}/self-grade", consumes="application/json")
+    @Transactional
+    public Result selfGrade(HttpServletRequest req, @PathVariable long id, @PathVariable long runId,
+                            @RequestBody SelfGradeReq body) throws Exception {
+        long student = user(req);
+        check(body != null && body.grade != null && List.of("FULL", "HALF", "WRONG", "CLEAR").contains(body.grade));
+        var p = lock(id);
+        check(body.sortOrder >= p.choices && body.sortOrder < p.count);
+        var rows = db.query("""
+            select id, responses, score, self_grades from paper_runs
+            where id=? and paper=? and student=?
+            """, (rs, i) -> new Object[]{rs.getLong(1), rs.getString(2), rs.getObject(3), rs.getString(4)},
+            runId, id, student);
+        if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        var row = rows.getFirst();
+        Map<String, String> grades = parseGrades((String) row[3]);
+        if ("CLEAR".equals(body.grade)) grades.remove(String.valueOf(body.sortOrder));
+        else grades.put(String.valueOf(body.sortOrder), body.grade);
+
+        // 按每道主观题的实际分值汇总自评总分（对=满分，半对=满分的一半，错=0）
+        double[] slotPoints = new double[p.count];
+        int cursor = p.choices;
+        for (Group g : p.groups) {
+            for (int k = 0; k < g.count && cursor < p.count; k++) slotPoints[cursor++] = g.points;
+        }
+        double writtenScore = 0.0;
+        for (var e : grades.entrySet()) {
+            int idx = Integer.parseInt(e.getKey());
+            if (idx >= p.choices && idx < p.count) {
+                if ("FULL".equals(e.getValue())) writtenScore += slotPoints[idx];
+                else if ("HALF".equals(e.getValue())) writtenScore += slotPoints[idx] / 2.0;
+            }
+        }
+        db.update("update paper_runs set self_grades=?, written_score=? where id=?",
+            json.writeValueAsString(grades), writtenScore, runId);
+        String key = effectiveAnswerKey(p);
+        return new Result(runId, Arrays.asList(json.readValue((String) row[1], String[].class)),
+            (Integer) row[2], writtenScore, grades, key, p.reference);
+    }
+
     @GetMapping("/papers/{id}/last")
     public Result last(HttpServletRequest req,@PathVariable long id)throws IOException{
         var rows=db.query("""
-            select responses,score,answer_key,reference_text from paper_runs r join papers p on p.id=r.paper
+            select r.id, responses, score, written_score, self_grades, answer_key, reference_text
+            from paper_runs r join papers p on p.id=r.paper
             where student=? and paper=? and published order by r.id desc limit 1
-            """,(rs,i)->new Object[]{rs.getString(1),rs.getObject(2),rs.getString(3),rs.getString(4)},user(req),id);
+            """,(rs,i)->new Object[]{
+                rs.getLong(1), rs.getString(2), rs.getObject(3), rs.getDouble(4),
+                rs.getString(5), rs.getString(6), rs.getString(7)
+            },user(req),id);
         if(rows.isEmpty())return null;
         var row=rows.getFirst();
-        return new Result(Arrays.asList(json.readValue((String)row[0],String[].class)),(Integer)row[1],(String)row[2],(String)row[3]);
+        var p = db.queryForObject(LIST + " where id=?", mapper(true), 0, true, id);
+        String key = effectiveAnswerKey(p);
+        return new Result((Long) row[0], Arrays.asList(json.readValue((String)row[1],String[].class)),
+            (Integer)row[2], (Double)row[3], parseGrades((String)row[4]), key, (String)row[6]);
     }
 }
