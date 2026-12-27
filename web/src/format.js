@@ -28,6 +28,13 @@ export function highlightCode(code) {
     /(<[^>]+>)|(\b(?:include|define|int|void|char|float|double|long|short|unsigned|signed|struct|union|enum|typedef|const|static|extern|return|if|else|for|while|do|switch|case|default|break|continue|sizeof|printf|scanf|main|SELECT|FROM|WHERE|AND|OR|NOT|ORDER|BY|GROUP|HAVING|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|PRIMARY|KEY|AS|JOIN|ON|LIKE|BETWEEN|NULL)\b)/g,
     (m, tag, kw) => tag ? tag : `<span class="tok-kw">${kw}</span>`
   )
+  // 程序填空位：将 ①-⑩（含两侧空格或下划线）及连续 3+ 下划线渲染为醒目大号下划线填空
+  html = html.replace(/(<[^>]+>)|([ _]*([①②③④⑤⑥⑦⑧⑨⑩])[ _]*)|(___{1,})/g, (m, tag, fullCirc, circ, under) => {
+    if (tag) return tag
+    if (circ) return `<span class="code-blank">${circ}</span>`
+    if (under) return `<span class="code-blank">&nbsp;</span>`
+    return m
+  })
   return html
 }
 
@@ -137,6 +144,12 @@ function renderMathAndMarkdown(raw, inline = false) {
   text = text.replace(/@@CODETOKEN(\d+)@@/g, (_, i) => codeTokens[Number(i)])
 
   let html = inline ? markedInstance.parseInline(text) : markedInstance.parse(text)
+  // 普通题干中的连续下划线（如 ________）渲染为清晰的填空下划线，避开 HTML 标签和代码块
+  html = html.replace(/(<div class="md-code">[\s\S]*?<\/div>)|(<[^>]+>)|(_{3,})/g, (m, codeBlk, tag, under) => {
+    if (codeBlk) return codeBlk
+    if (tag) return tag
+    return '<span class="text-blank"></span>'
+  })
   html = html.replace(/@@MATHTOKEN(\d+)@@/g, (_, i) => mathTokens[Number(i)])
   return html
 }

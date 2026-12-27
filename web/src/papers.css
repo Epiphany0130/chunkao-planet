@@ -119,8 +119,10 @@ textarea{display:block;width:100%;font-family:inherit;resize:vertical;margin:8px
 /* 高颜值 Markdown 代码块 */
 .md-code{margin:14px 0;border:1px solid #ece5db;border-radius:14px;overflow:hidden;background:#fbf9f6;box-shadow:0 2px 8px #3c2b0a05}
 .md-code-head{display:flex;align-items:center;justify-content:space-between;padding:7px 14px;background:#f5efe7;border-bottom:1px solid #ece5db;font-size:12px;font-weight:600;color:#8a6d52;letter-spacing:.6px}
-.md-code pre{margin:0;padding:14px 18px;overflow-x:auto;font-family:"Cascadia Code","Consolas","Courier New",monospace;font-size:14px;line-height:1.7;color:#2d2a26;background:transparent}
-.md-code pre code{background:none;color:inherit;padding:0;border-radius:0;font-size:inherit}
+.md-code pre{margin:0;padding:14px 18px;overflow-x:auto;font-family:"Consolas","Cascadia Mono","Courier New",monospace;font-variant-ligatures:none;font-size:14.5px;line-height:1.95;color:#2d2a26;background:transparent}
+.md-code pre code{background:none;color:inherit;padding:0;border-radius:0;font-size:inherit;font-variant-ligatures:none}
+.code-blank{display:inline-block;min-width:118px;text-align:center;font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;font-size:16px;font-weight:700;color:#d6570c;border-bottom:2px solid #f07824;background:#fff4e6;padding:0 14px;margin:0 4px;border-radius:5px 5px 0 0;line-height:1.45;vertical-align:baseline}
+.text-blank{display:inline-block;min-width:96px;border-bottom:2px solid #6b635a;margin:0 6px;vertical-align:baseline;height:1em}
 .tok-kw{color:#c8520b;font-weight:600}
 .tok-str{color:#2f7d5b}
 .tok-num{color:#2b6cb0}
