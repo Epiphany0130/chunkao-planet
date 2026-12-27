@@ -1,0 +1,81 @@
+.library,.reader{margin-top:34px}
+.library h2,.reader h2{font-size:25px}
+.library .hint,.reader .hint{margin:8px 0 0}
+.library .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:26px 0}
+.metrics div{display:grid;grid-template-columns:48px auto;align-items:center;gap:3px 15px;border:1px solid var(--border);border-radius:16px;padding:22px}
+.metrics svg.lucide,.paper-row i{background:#fff2e6;color:#ed741d;border-radius:13px;height:46px;width:46px;padding:12px;grid-row:span 2}
+.metrics span{color:var(--muted);font-size:13px}
+.metrics b{font-size:24px}
+.filters,.pills,.paper-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.filters{background:#faf9f7;border-radius:14px;padding:15px;margin-top:25px}
+.filters label{position:relative;flex:1;min-width:200px}
+.filters svg{position:absolute;left:12px;top:12px;color:#9b958e}
+.filters input{margin:0;padding:0 12px 0 38px;height:42px}
+.filters input,.filters select,.viewer select,.editor input,textarea{border:1px solid #e7e3dd;border-radius:9px;background:white;color:inherit;font-size:14px}
+.filters select{padding:0 15px;height:42px}
+.filters small,.pills small{margin:0}
+.filters .text{margin:0 10px}
+.bucket{margin-top:26px}
+.bucket h3{display:flex;align-items:center;gap:12px;margin:0 0 8px}
+.bucket h3 span{font-size:13px;color:#88837b;font-weight:400}
+.paper-row{padding:21px 6px;border-bottom:1px solid #eeeae5;gap:18px}
+.paper-row i{display:grid;place-content:center}
+.paper-row i svg{width:24px;height:24px}
+.paper-name{flex:1;min-width:240px;overflow-wrap:anywhere}
+.paper-name small{line-height:1.6}
+.pills{gap:6px}
+.pills span{padding:4px 8px;border-radius:6px;font-size:12px}
+.plain{background:#f5f5f3;color:#797874}
+.pills small{min-width:70px;text-align:center}
+.paper-row .actions{margin-left:auto}
+.paper-row .secondary,.paper-row .primary{font-size:14px;height:36px;padding:0 15px;border-radius:9px}
+.paper-row .secondary{color:#db6013}
+.editor{width:min(670px,94vw);max-height:90vh}
+.editor fieldset{padding:0;margin:0;border:0;min-width:0}
+.editor .parts{display:flex;gap:14px}
+.editor .parts label{margin:0;flex:1}
+.editor .parts+.parts,.editor .parts+fieldset{margin-top:14px}
+.editor .row button{width:auto}
+.editor input,textarea{padding:10px}
+textarea{display:block;width:100%;font-family:inherit;resize:vertical;margin:8px 0 0;line-height:1.6;font-weight:400}
+.reader h2{margin-top:15px}
+.desk{display:grid;grid-template-columns:minmax(0,1fr) 356px;align-items:start;gap:18px;margin-top:18px}
+.viewer,.desk aside{border-radius:15px;overflow:hidden;border:1px solid var(--border)}
+.viewer .row{padding:10px 15px;font-size:14px}
+.viewer select{padding:5px}
+.sheet{height:72vh;overflow:auto;background:#f6f4ef;padding:8px}
+.sheet canvas{display:block;box-shadow:0 2px 6px #0001}
+.reader button:disabled{opacity:.48}
+.desk aside{padding:20px}
+.desk aside small{line-height:1.6}
+.desk aside .primary{width:100%}
+.answer-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;max-height:240px;overflow:auto;margin:14px 0 18px;padding:2px}
+.answer-grid button,.choices button{border-radius:7px;border:1px solid #e9e4dc;font-size:13px;height:30px}
+.answer-grid .focus,.choices .orange{outline:2px solid #f98739;outline-offset:-1px}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:13px}
+.choices button{height:38px;font-weight:600;font-size:16px}
+.choices button:disabled{opacity:1}
+.step{margin:16px 0}
+.reader summary{color:#c55a14;cursor:pointer;font-size:14px}
+.reader details div{white-space:pre-wrap;font-size:14px;line-height:1.8;overflow-wrap:anywhere;max-height:360px;overflow:auto;margin-top:12px}
+@media(max-width:1020px){
+  .paper-row{gap:12px}.paper-row .actions{flex-wrap:wrap}
+  .metrics div{padding:12px;gap:4px}
+  .desk{grid-template-columns:minmax(0,1fr) 320px}
+}
+@media(max-width:760px){
+  .library,.reader{margin-top:23px}
+  .library h2,.reader h2{font-size:20px}
+  .library .metrics{grid-template-columns:1fr 1fr;gap:9px}
+  .library>.row{align-items:start;gap:10px}
+  .library>.row button{white-space:nowrap;font-size:13px;padding:0 10px;height:38px}
+  .filters label{flex-basis:100%}.filters select{padding:0 6px;max-width:100%}
+  .filters{gap:8px;padding:10px}
+  .paper-row i{display:none}.paper-name{flex-basis:100%}
+  .paper-row .actions{gap:10px}
+  .paper-row .secondary,.paper-row .primary{font-size:13px;padding:0 10px}
+  .editor .parts{gap:6px;flex-wrap:wrap}.editor .parts label{min-width:90px}
+  .desk{grid-template-columns:minmax(0,1fr)}
+  .sheet{height:48vh}.answer-grid{max-height:110px}
+  .reader .hint{font-size:12px}.desk aside{padding:14px}
+}

@@ -1,0 +1,71 @@
+// Usage: npm install --prefix .tools playwright, then node scripts/smoke.cjs
+const { chromium } = require('../.tools/node_modules/playwright')
+const { spawn } = require('node:child_process')
+const assert = require('node:assert/strict')
+async function smoke(){
+  const server=spawn('java',['-jar','target/planet-0.1.0.jar','--server.port=18081','--spring.datasource.url=jdbc:h2:mem:browser'],{stdio:'inherit'})
+  let browser
+  try {
+    const url='http://127.0.0.1:18081'
+    for(let i=0;i<50;i++){
+      if(server.exitCode!==null)throw new Error('Spring exited')
+      if(await fetch(url).then(r=>r.ok).catch(()=>false))break
+      await new Promise(r=>setTimeout(r,400))
+    }
+    browser=await chromium.launch({channel:'msedge',headless:true})
+    const page=await browser.newPage({viewport:{width:1440,height:1000}})
+    page.setDefaultTimeout(5000)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    const click=text=>page.getByText(text,{exact:true}).first().click()
+    await page.goto(url)
+    await page.waitForSelector('.subject')
+    await page.screenshot({path:'.tools/desktop.png',fullPage:true})
+    await click('组装与维护')
+    await click('还没有账号？免费注册')
+    await page.locator('input').nth(0).fill('星球测试')
+    await page.locator('input').nth(1).fill('test@example.org')
+    await page.locator('input').nth(2).fill('planet123')
+    await click('注册并登录')
+    await page.locator('.option').first().click()
+    await click('提交答案')
+    await page.waitForSelector('.bad')
+    await click('返回')
+    await click('错题本')
+    await click('错题重练')
+    await page.locator('.option').nth(1).click()
+    await click('提交答案')
+    await page.waitForSelector('.good')
+    await click('返回')
+    await click('错题本')
+    await click('去刷题')
+    await click('试卷库')
+    await click('样题小测')
+    await click('数学')
+    for(let i of [1,2,0,3]){
+      await page.locator('.option').nth(i).click()
+      if(i!==3)await click('下一题')
+    }
+    await click('交卷')
+    await page.getByText(/正确率 100%/).waitFor()
+    await click('返回')
+    await page.reload()
+    await page.getByText('星球测试').waitFor()
+    await page.getByLabel('退出登录').click()
+    await page.waitForSelector('.login')
+    await page.setViewportSize({width:390,height:844})
+    await page.screenshot({path:'.tools/mobile.png',fullPage:true})
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=390))
+    await click('免费看课')
+    await page.locator('.course').nth(1).click()
+    assert.equal(await page.locator('.list a').count(),36)
+    await click('在线刷题')
+    await page.locator('input').first().fill('test@example.org')
+    await page.locator('input').last().fill('planet123')
+    await click('登录')
+    await page.waitForSelector('.subject')
+    assert.deepEqual(errors,[])
+    console.log('PASS desktop and mobile')
+  }finally{server.kill();await browser?.close()}
+}
+smoke().catch(e=>{console.error(e);process.exitCode=1})
