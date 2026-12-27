@@ -89,11 +89,24 @@ def build_visual_rows(ocr_dir: Path, pages: int):
             continue
         data = json.loads(jf.read_text(encoding='utf8'))
         native = bool(data.get('native', False))
+        is_vl = data.get('engine') == 'paddleocr-vl'
         cols = data.get('columns', [])
         twocol = len(cols) > 1
         page_images[p] = data.get('images', [])
         for col_idx, col_lines in enumerate(cols):
-            # 确保视觉行排序（兼容旧缓存）
+            # PaddleOCR-VL 已经输出了精确的阅读顺序，保留原序；旧缓存才需要视觉行排序
+            if is_vl:
+                for item in col_lines:
+                    x1, y1, x2, y2, text, conf = item
+                    if not str(text).strip():
+                        continue
+                    rows.append({
+                        'page': p, 'col': col_idx, 'native': native,
+                        'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
+                        'y': (y1 + y2) / 2.0, 'h': max(0.006, y2 - y1),
+                        'items': [item], 'text': str(text).rstrip(), 'conf': float(conf),
+                    })
+                continue
             sorted_lines = extract.sort_visual_lines(col_lines)
             filtered = [l for l in sorted_lines if not is_noise_line(l, twocol)]
             # 聚合视觉同行
@@ -394,7 +407,17 @@ def locate_section_questions(sec_rows, expected_count, continuous_offset=0):
     return result
 
 
-def parse_paper(ocr_dir: Path, pages: int, choices: int, points: int, written: str, answer_key: str = ''):
+def replace_img_placeholders(text: str, paper_id: int):
+    if not text or '@@IMG:' not in text or not paper_id:
+        return text
+    return re.sub(
+        r'@@IMG:(\d+):([\d.]+):([\d.]+):([\d.]+):([\d.]+)@@',
+        lambda m: f'\n\n![题目配图](/api/papers/{paper_id}/crop?page={m.group(1)}&x1={m.group(2)}&y1={m.group(3)}&x2={m.group(4)}&y2={m.group(5)})\n\n',
+        text,
+    )
+
+
+def parse_paper(ocr_dir: Path, pages: int, choices: int, points: int, written: str, answer_key: str = '', paper_id: int = 0):
     """解析整份试卷，返回结构化题目列表与统计摘要。"""
     rows, page_images = build_visual_rows(ocr_dir, pages)
 
@@ -498,6 +521,8 @@ def parse_paper(ocr_dir: Path, pages: int, choices: int, points: int, written: s
             else:
                 stem = format_stem_markdown(q_rows, strip_leading_num=True)
                 options = []
+            stem = replace_img_placeholders(stem, paper_id)
+            options = [replace_img_placeholders(o, paper_id) for o in options]
 
             full_txt = stem + '\n' + '\n'.join(options)
             has_code = bool(CODE_RE.search(full_txt))
@@ -549,6 +574,8 @@ def main():
     ap.add_argument('--points', type=int, default=2)
     ap.add_argument('--written', default='')
     ap.add_argument('--answer-key', default='')
+    ap.add_argument('--paper-id', type=int, default=0)
+    ap.add_argument('--engine', default='auto', choices=['auto', 'vl', 'rapid'])
     ap.add_argument('--force', action='store_true', help='强制重新 OCR 识别所有页面')
     ap.add_argument('--workers', type=int, default=2)
     ap.add_argument('--out', required=True, help='输出结构化 JSON 路径')
@@ -557,9 +584,24 @@ def main():
     def on_progress(done, total):
         print(f'PROGRESS {done} {total}', flush=True)
 
-    h, total_pages = extract.extract_pdf(
-        args.pdf, cache_root=args.cache_dir, workers=args.workers, force=args.force, progress_cb=on_progress
-    )
+    use_vl = False
+    if args.engine in ('auto', 'vl'):
+        try:
+            import vl_engine
+            import paddleocr  # noqa: F401
+            use_vl = True
+        except Exception:
+            use_vl = False
+
+    if use_vl:
+        import vl_engine
+        h, total_pages = vl_engine.extract_pdf_vl(
+            args.pdf, cache_root=args.cache_dir, force=args.force, progress_cb=on_progress
+        )
+    else:
+        h, total_pages = extract.extract_pdf(
+            args.pdf, cache_root=args.cache_dir, workers=args.workers, force=args.force, progress_cb=on_progress
+        )
     ocr_dir = Path(args.cache_dir) / h
     result = parse_paper(
         ocr_dir=ocr_dir,
@@ -568,6 +610,7 @@ def main():
         points=args.points,
         written=args.written,
         answer_key=args.answer_key,
+        paper_id=args.paper_id,
     )
     result['fingerprint'] = h
     result['pages'] = total_pages

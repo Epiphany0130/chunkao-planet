@@ -31,8 +31,8 @@ public class PaperOcrService {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final Environment env;
-    // 有界双线程池，防止多任务并发耗尽 CPU 与内存
-    private final ExecutorService executor = Executors.newFixedThreadPool(2, r -> {
+    // 有界单线程队列，避免 GPU 显存并发溢出与 CPU 过载
+    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "paper-ocr-worker");
         t.setDaemon(true);
         return t;
@@ -154,6 +154,8 @@ public class PaperOcrService {
     private String resolvePython() {
         String configured = env.getProperty("planet.ocr.python", "");
         if (!configured.isBlank()) return configured;
+        Path vlPy = Path.of("D:\\Myself\\PaddleOCR-VL\\py\\python.exe");
+        if (Files.isRegularFile(vlPy)) return vlPy.toAbsolutePath().toString();
         Path local = Path.of(".tools", "py", "python.exe");
         if (Files.isRegularFile(local)) return local.toAbsolutePath().toString();
         return "python";
@@ -201,6 +203,8 @@ public class PaperOcrService {
             cmd.add(written);
             cmd.add("--answer-key");
             cmd.add(answerKey);
+            cmd.add("--paper-id");
+            cmd.add(String.valueOf(paperId));
             cmd.add("--workers");
             cmd.add("2");
             cmd.add("--out");
