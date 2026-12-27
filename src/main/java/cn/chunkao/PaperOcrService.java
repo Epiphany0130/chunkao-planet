@@ -138,14 +138,14 @@ public class PaperOcrService {
         db.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                 "insert into paper_ocr_jobs(paper_id,status,total_pages,done_pages) values(?,?,?,0)",
-                Statement.RETURN_GENERATED_KEYS
+                new String[]{"id"}
             );
             ps.setLong(1, paperId);
             ps.setString(2, "PENDING");
             ps.setInt(3, pages);
             return ps;
         }, keyHolder);
-        long jobId = Objects.requireNonNull(keyHolder.getKey()).longValue();
+        long jobId = ((Number) Objects.requireNonNull(keyHolder.getKey())).longValue();
 
         executor.submit(() -> runJob(jobId, paperId, force));
         return latestJob(paperId);

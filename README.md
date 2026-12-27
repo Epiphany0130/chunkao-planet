@@ -1,8 +1,18 @@
 # 春考星球
 
-[试卷管理与选卷使用说明](docs/paper-guide.md) · 支持整份 PDF 导入、按年选卷、客观题判分及答卷回顾。
+[试卷管理与选卷使用说明](docs/paper-guide.md) · 支持整份 PDF 导入、本地 RapidOCR 试卷数字化、后台原图对照人工校对、学生端数字化在线作答（桌面端与手机端自适应）及原卷 PDF 模式切换。
 
-山东春考学生端试用版，Vue 3 + Spring Boot 3.5，白底暖橙。公开展示三个 B 站合集，七科永久免费样题需要登录。支持逐题判分、错题重练和模拟小测。
+山东春考学生端学习平台，Vue 3 + Spring Boot 3.5，白底暖橙。公开展示三个 B 站合集（121 节），七科永久免费样题与整卷试卷库均需登录使用。
+
+## OCR 数字化环境（可选，仅管理员触发识别时需要）
+
+本地 OCR 依赖 Python 3.12 及 `scripts/ocr/requirements.txt`（RapidOCR ONNX Runtime、PyMuPDF、NumPy）：
+
+```sh
+pip install -r scripts/ocr/requirements.txt
+```
+
+后端默认优先查找 `.tools/py/python.exe` 或系统 `PATH` 中的 `python`，也可通过环境变量/参数 `--planet.ocr.python=/path/to/python` 指定。OCR 页面缓存与数据库保存在本地 `data/` 目录，不会提交至 Git。
 
 ## 本地运行
 
