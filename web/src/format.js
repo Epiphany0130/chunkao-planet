@@ -135,10 +135,16 @@ function renderMathAndMarkdown(raw, inline = false) {
     return `@@CODETOKEN${idx}@@`
   })
 
-  // 块级公式 $$...$$
+  // 块级公式 $$...$$ 与 \[...\]
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => putMath(tex, true))
-  // 行内公式 $...$（要求首尾非空白，避免 "$100 和 $200" 误触发）
-  text = text.replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$/g, (_, tex) => putMath(tex, false))
+  text = text.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => putMath(tex, true))
+  // 行内公式 \(...\) 与 $...$（兼容 PaddleOCR-VL 在 $ 内侧带空格的格式，如 $ \text{int } x=1 $）
+  text = text.replace(/\\\(([^\n]+?)\\\)/g, (_, tex) => putMath(tex, false))
+  text = text.replace(/(?<!\\)\$([^$\n]+?)\$/g, (m, tex) => {
+    const trimmed = tex.trim()
+    if (!trimmed) return m
+    return putMath(trimmed, false)
+  })
 
   // 还原代码块占位符
   text = text.replace(/@@CODETOKEN(\d+)@@/g, (_, i) => codeTokens[Number(i)])
